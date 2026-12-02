@@ -1,11 +1,11 @@
 /* Home page: left profile panel + project grid */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap');
-:root{--ink:#111;--grey:#8c8c8c;--panel:#fafafa;--pad:clamp(1.5rem,3vw,3rem)}
+:root{--ink:#111;--grey:#8c8c8c;--panel:#fdfdfd;--pad:clamp(1.5rem,3vw,3rem)}
 *{box-sizing:border-box}
 body.home{margin:0;background:#fff;color:var(--ink);font:300 15px/1.7 Inter,-apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:-.005em;-webkit-font-smoothing:antialiased}
 .home a{color:inherit;text-decoration:none}
-.page{display:grid;grid-template-columns:minmax(320px,34%) 1fr;min-height:100vh}
-aside{background:var(--panel);padding:var(--pad);position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:2.25rem}
+.page{display:grid;grid-template-columns:minmax(300px,30%) 1fr;min-height:100vh}
+aside{background:var(--panel);padding:var(--pad) 1.5rem;border-right:1px solid #f1f1f1;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:2.25rem}
 .brand{font-weight:500;font-size:.95rem}
 .lead{font-size:1.35rem;line-height:1.45;letter-spacing:-.02em;margin:0}
 aside h3{font-size:.85rem;font-weight:400;margin:0 0 .4rem}
@@ -88,3 +88,14 @@ body.bio .bio-wrap{grid-template-columns:minmax(0,56rem);gap:3rem}
 .strip{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem}
 .strip img{display:block;width:100%;aspect-ratio:1;object-fit:cover}
 @media(max-width:700px){.strip{grid-template-columns:repeat(2,1fr)}}
+
+body.bio .bio-wrap{grid-template-columns:15rem minmax(0,56rem);gap:4rem;align-items:start}
+body.bio .portrait{max-width:none}
+@media(max-width:1100px){body.bio .bio-wrap{grid-template-columns:1fr}body.bio .portrait{max-width:15rem}}
+
+/* dark side panel */
+aside{background:#0b0b0b;color:#fff;border-right:0}
+aside .role,aside .contact{color:#9a9a9a}
+aside li a:hover{border-bottom-color:#fff}
+
+aside .role{color:#c4c4c4}aside .contact{color:#a8a8a8}
