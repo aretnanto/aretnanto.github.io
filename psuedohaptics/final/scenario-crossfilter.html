@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cross-filter Distribution Shift</title>
+<style>
+:root { --bg:#fafaf8; --surface:#fff; --text:#1a1a18; --muted:#6b6a65; --border:#d9d8d2 }
+* { box-sizing:border-box }
+body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text) }
+main { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:16px; padding:16px 20px; max-width:1500px; margin:0 auto }
+@media (max-width:900px) { main { grid-template-columns:1fr } }
+canvas#cv { width:100%; height:auto; display:block; background:#fff; border:1px solid var(--border); border-radius:8px; cursor:pointer }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:12px 14px; margin-bottom:12px }
+.card h3 { margin:0 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted) }
+.preset { display:flex; width:100%; align-items:center; gap:10px; text-align:left; font:inherit; padding:8px 10px; margin-bottom:6px; border:1px solid var(--border); border-radius:6px; background:var(--surface); cursor:pointer }
+.preset kbd { font:600 12px ui-monospace, monospace; border:1px solid var(--border); border-radius:4px; padding:1px 6px; background:#f3f2ee }
+.preset[aria-pressed="true"] { background:#1a1a18; color:#fff; border-color:#1a1a18 }
+.preset[aria-pressed="true"] kbd { background:#3a3a36; border-color:#555; color:#fff }
+.ctrl { display:flex; flex-direction:column; gap:2px; margin-bottom:6px; font-size:13px }
+.ctrl label { display:flex; justify-content:space-between; color:var(--muted) }
+.ctrl output { color:var(--text); font-weight:600 }
+.status { font-size:13px; color:var(--muted); margin:0 0 6px }
+.note { font-size:12px; color:var(--muted); margin:6px 0 0 }
+.name { font-size:20px; font-weight:700; margin:0 }
+.ro { display:grid; grid-template-columns:1fr auto; gap:2px 10px; font-size:13px; font-variant-numeric:tabular-nums }
+.ro b { text-align:right }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <p class="status" id="status">Click the canvas to lock the pointer. Hold the mouse button on a brush edge and drag it. Esc releases the pointer.</p>
+    <canvas id="cv" width="960" height="720" aria-label="Brush on alcohol with linked histograms"></canvas>
+    <p class="note" id="lockNote" hidden>Raw movement is not available in this browser, so standard pointer lock is used.</p>
+  </section>
+  <aside>
+    <div class="card"><h3>View</h3><p class="name" id="vname"></p><p class="note" id="vwhat" style="margin-top:2px"></p></div>
+    <div class="card"><h3>Presets</h3><div id="presets"></div><p class="note">Keys 1–3 · C hides the cursor</p></div>
+    <div class="card"><h3>Task</h3><p class="note" style="margin-top:0;color:var(--text)">Drag the edges of the brush on <b>alcohol</b>. The linked panels below compare the selected wines with all 178. Find a brush where the selection is <b>typical</b> of the whole set, and one where it is <b>not</b>. With friction on, the edge drags heavier as the selection's distributions shift away from the population's.</p>
+      <div class="ctrl" style="margin-top:8px"><label for="cdmin">C/D at v = 0 <output id="cdminout">0.50</output></label><input type="range" id="cdmin" min="0.25" max="1" step="0.05" value="0.5"></div><div class="ctrl"><label for="cdmax">C/D at v = 1 <output id="cdmaxout">7.0</output></label><input type="range" id="cdmax" min="2" max="12" step="0.5" value="7"></div></div>
+    <div class="card"><h3>Selection</h3><div class="ro" id="ro"></div></div>
+    <div class="card"><h3>About</h3><p class="note" style="margin-top:0">Data: scikit-learn wine, 178 samples from three cultivars. Shift = mean Jensen–Shannon divergence between the selection and the population over five linked variables (flavanoids, proline, colour intensity, malic acid in 10 bins, and the cultivar mix), with a pseudo-count so tiny selections do not jump. It is scaled to 0–1 by the 95th percentile over all brush intervals. Friction applies only while an edge is held. The shift v sets the C/D ratio, C/D = C/D_min·(C/D_max/C/D_min)^v, and g = 1/(C/D), so typical selections speed the cursor up and atypical ones slow it. This describes cursor motion only. Nothing is logged.</p></div>
+  </aside>
+</main>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const DATA = {"vars":["alcohol","flavanoids","proline","color_intensity","malic_acid"],"cols":[[14.23,13.2,13.16,14.37,13.24,14.2,14.39,14.06,14.83,13.86,14.1,14.12,13.75,14.75,14.38,13.63,14.3,13.83,14.19,13.64,14.06,12.93,13.71,12.85,13.5,13.05,13.39,13.3,13.87,14.02,13.73,13.58,13.68,13.76,13.51,13.48,13.28,13.05,13.07,14.22,13.56,13.41,13.88,13.24,13.05,14.21,14.38,13.9,14.1,13.94,13.05,13.83,13.82,13.77,13.74,13.56,14.22,13.29,13.72,12.37,12.33,12.64,13.67,12.37,12.17,12.37,13.11,12.37,13.34,12.21,12.29,13.86,13.49,12.99,11.96,11.66,13.03,11.84,12.33,12.7,12.0,12.72,12.08,13.05,11.84,12.67,12.16,11.65,11.64,12.08,12.08,12.0,12.69,12.29,11.62,12.47,11.81,12.29,12.37,12.29,12.08,12.6,12.34,11.82,12.51,12.42,12.25,12.72,12.22,11.61,11.46,12.52,11.76,11.41,12.08,11.03,11.82,12.42,12.77,12.0,11.45,11.56,12.42,13.05,11.87,12.07,12.43,11.79,12.37,12.04,12.86,12.88,12.81,12.7,12.51,12.6,12.25,12.53,13.49,12.84,12.93,13.36,13.52,13.62,12.25,13.16,13.88,12.87,13.32,13.08,13.5,12.79,13.11,13.23,12.58,13.17,13.84,12.45,14.34,13.48,12.36,13.69,12.85,12.96,13.78,13.73,13.45,12.82,13.58,13.4,12.2,12.77,14.16,13.71,13.4,13.27,13.17,14.13],[3.06,2.76,3.24,3.49,2.69,3.39,2.52,2.51,2.98,3.15,3.32,2.43,2.76,3.69,3.64,2.91,3.14,3.4,3.93,3.03,3.17,2.41,2.88,2.37,2.61,2.68,2.94,2.19,2.97,2.33,3.25,3.19,2.69,2.74,2.53,2.98,2.68,2.43,2.64,3.04,3.29,2.68,3.56,2.63,3.0,2.65,3.17,3.39,2.92,3.54,3.27,2.99,3.74,2.79,2.9,2.78,3.0,3.23,3.67,0.57,1.09,1.41,1.79,3.1,1.75,2.65,3.18,2.0,1.3,1.28,1.02,2.86,1.84,2.89,2.14,1.57,2.03,1.32,1.85,2.55,2.26,2.53,1.58,1.59,2.21,1.94,1.69,1.61,1.69,1.59,1.5,1.25,1.46,2.25,2.26,2.27,0.99,2.5,3.75,2.99,2.17,1.36,2.11,1.64,1.92,1.84,2.03,1.76,2.04,2.92,2.58,2.27,2.03,2.01,2.29,2.17,1.6,2.09,1.25,1.64,2.79,5.08,2.13,2.65,3.03,2.65,3.15,2.24,2.45,1.75,1.25,1.22,1.09,1.2,0.58,0.66,0.47,0.6,0.48,0.6,0.5,0.5,0.52,0.8,0.78,0.55,0.34,0.65,0.76,1.39,1.57,1.36,1.28,0.83,0.58,0.63,0.83,0.58,1.31,1.1,0.92,0.56,0.6,0.7,0.68,0.47,0.92,0.66,0.84,0.96,0.49,0.51,0.7,0.61,0.75,0.69,0.68,0.76],[1065.0,1050.0,1185.0,1480.0,735.0,1450.0,1290.0,1295.0,1045.0,1045.0,1510.0,1280.0,1320.0,1150.0,1547.0,1310.0,1280.0,1130.0,1680.0,845.0,780.0,770.0,1035.0,1015.0,845.0,830.0,1195.0,1285.0,915.0,1035.0,1285.0,1515.0,990.0,1235.0,1095.0,920.0,880.0,1105.0,1020.0,760.0,795.0,1035.0,1095.0,680.0,885.0,1080.0,1065.0,985.0,1060.0,1260.0,1150.0,1265.0,1190.0,1375.0,1060.0,1120.0,970.0,1270.0,1285.0,520.0,680.0,450.0,630.0,420.0,355.0,678.0,502.0,510.0,750.0,718.0,870.0,410.0,472.0,985.0,886.0,428.0,392.0,500.0,750.0,463.0,278.0,714.0,630.0,515.0,520.0,450.0,495.0,562.0,680.0,625.0,480.0,450.0,495.0,290.0,345.0,937.0,625.0,428.0,660.0,406.0,710.0,562.0,438.0,415.0,672.0,315.0,510.0,488.0,312.0,680.0,562.0,325.0,607.0,434.0,385.0,407.0,495.0,345.0,372.0,564.0,625.0,465.0,365.0,380.0,380.0,378.0,352.0,466.0,342.0,580.0,630.0,530.0,560.0,600.0,650.0,695.0,720.0,515.0,580.0,590.0,600.0,780.0,520.0,550.0,855.0,830.0,415.0,625.0,650.0,550.0,500.0,480.0,425.0,675.0,640.0,725.0,480.0,880.0,660.0,620.0,520.0,680.0,570.0,675.0,615.0,520.0,695.0,685.0,750.0,630.0,510.0,470.0,660.0,740.0,750.0,835.0,840.0,560.0],[5.64,4.38,5.68,7.8,4.32,6.75,5.25,5.05,5.2,7.22,5.75,5.0,5.6,5.4,7.5,7.3,6.2,6.6,8.7,5.1,5.65,4.5,3.8,3.93,3.52,3.58,4.8,3.95,4.5,4.7,5.7,6.9,3.84,5.4,4.2,5.1,4.6,4.25,3.7,5.1,6.13,4.28,5.43,4.36,5.04,5.24,4.9,6.1,6.2,8.9,7.2,5.6,7.05,6.3,5.85,6.25,6.38,6.0,6.8,1.95,3.27,5.75,3.8,4.45,2.95,4.6,5.3,4.68,3.17,2.85,3.05,3.38,3.74,3.35,3.21,3.8,4.6,2.65,3.4,2.57,2.5,3.9,2.2,4.8,3.05,2.62,2.45,2.6,2.8,1.74,2.4,3.6,3.05,2.15,3.25,2.6,2.5,2.9,4.5,2.3,3.3,2.45,2.8,2.06,2.94,2.7,3.4,3.3,2.7,2.65,2.9,2.0,3.8,3.08,2.9,1.9,1.95,2.06,3.4,1.28,3.25,6.0,2.08,2.6,2.8,2.76,3.94,3.0,2.12,2.6,4.1,5.4,5.7,5.0,5.45,7.1,3.85,5.0,5.7,4.92,4.6,5.6,4.35,4.4,8.21,4.0,4.9,7.65,8.42,9.4,8.6,10.8,7.1,10.52,7.6,7.9,9.01,7.5,13.0,11.75,7.65,5.88,5.58,5.28,9.58,6.62,10.68,10.26,8.66,8.5,5.5,9.9,9.7,7.7,7.3,10.2,9.3,9.2],[1.71,1.78,2.36,1.95,2.59,1.76,1.87,2.15,1.64,1.35,2.16,1.48,1.73,1.73,1.87,1.81,1.92,1.57,1.59,3.1,1.63,3.8,1.86,1.6,1.81,2.05,1.77,1.72,1.9,1.68,1.5,1.66,1.83,1.53,1.8,1.81,1.64,1.65,1.5,3.99,1.71,3.84,1.89,3.98,1.77,4.04,3.59,1.68,2.02,1.73,1.73,1.65,1.75,1.9,1.67,1.73,1.7,1.97,1.43,0.94,1.1,1.36,1.25,1.13,1.45,1.21,1.01,1.17,0.94,1.19,1.61,1.51,1.66,1.67,1.09,1.88,0.9,2.89,0.99,3.87,0.92,1.81,1.13,3.86,0.89,0.98,1.61,1.67,2.06,1.33,1.83,1.51,1.53,2.83,1.99,1.52,2.12,1.41,1.07,3.17,2.08,1.34,2.45,1.72,1.73,2.55,1.73,1.75,1.29,1.35,3.74,2.43,2.68,0.74,1.39,1.51,1.47,1.61,3.43,3.43,2.4,2.05,4.43,5.8,4.31,2.16,1.53,2.13,1.63,4.3,1.35,2.99,2.31,3.55,1.24,2.46,4.72,5.51,3.59,2.96,2.81,2.56,3.17,4.95,3.88,3.57,5.04,4.61,3.24,3.9,3.12,2.67,1.9,3.3,1.29,5.19,4.12,3.03,1.68,1.67,3.83,3.26,3.27,3.45,2.76,4.36,3.7,3.37,2.58,4.6,3.03,2.39,2.51,5.65,3.91,4.28,2.59,4.1]],"cls":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2],"classes":["class_0","class_1","class_2"]}, N = DATA.cls.length, ALC = DATA.cols[0], NB = 30, NBL = 10;
+const lo0 = Math.min(...ALC), hi0 = Math.max(...ALC), span = hi0 - lo0;
+const LINK = [1, 2, 3, 4];   // flavanoids, proline, colour intensity, malic acid
+const bounds = LINK.map(i => [Math.min(...DATA.cols[i]), Math.max(...DATA.cols[i])]);
+const binOf = (i, k, v) => clamp(Math.floor((v - bounds[k][0]) / (bounds[k][1] - bounds[k][0]) * NBL), 0, NBL - 1);
+const BIN = LINK.map((i, k) => Int8Array.from(DATA.cols[i], v => binOf(i, k, v)));
+const hist = (mask, k) => { const h = new Float64Array(NBL).fill(1); for (let r = 0; r < N; r++) if (mask(r)) h[BIN[k][r]]++; const s = h.reduce((a, b) => a + b, 0); return h.map(v => v / s); };
+const clsHist = mask => { const h = new Float64Array(3).fill(1); for (let r = 0; r < N; r++) if (mask(r)) h[DATA.cls[r]]++; const s = h.reduce((a, b) => a + b, 0); return h.map(v => v / s); };
+const POP = LINK.map((_, k) => hist(() => true, k)), POPC = clsHist(() => true);
+const jsd = (p, q) => { let d = 0; for (let i = 0; i < p.length; i++) { const m = (p[i] + q[i]) / 2; d += .5 * p[i] * Math.log(p[i] / m) + .5 * q[i] * Math.log(q[i] / m); } return d; };
+function shift(lo, hi) {
+  const mask = r => ALC[r] >= lo && ALC[r] <= hi; let t = 0; const per = [];
+  LINK.forEach((_, k) => { const d = jsd(hist(mask, k), POP[k]); per.push(d); t += d; });
+  const dc = jsd(clsHist(mask), POPC); per.push(dc); t += dc;
+  let n = 0; for (let r = 0; r < N; r++) if (mask(r)) n++;
+  return { d: t / 5, per, n };
+}
+/* scale: 95th percentile of the shift over all brush intervals at least 3 bins wide */
+const REF = (() => { const a = []; for (let i = 0; i < NB - 3; i++) for (let j = i + 3; j <= NB; j++) a.push(shift(lo0 + span * i / NB, lo0 + span * j / NB).d); a.sort((x, y) => x - y); return a[Math.floor(.95 * (a.length - 1))]; })();
+const norm = d => clamp(d / REF, 0, 1);
+
+/* layout */
+const TX0 = 70, TX1 = W - 40, TY0 = 56, TY1 = 220, PY0 = 360, PH = 120;
+const toX = v => TX0 + (v - lo0) / span * (TX1 - TX0), toV = x => lo0 + (x - TX0) / (TX1 - TX0) * span;
+const TOP = (() => { const h = new Array(NB).fill(0); ALC.forEach(v => h[clamp(Math.floor((v - lo0) / span * NB), 0, NB - 1)]++); return h; })();
+const TMAX = Math.max(...TOP);
+
+const PRESETS = [
+  { key: "1", name: "No friction", fric: false, linked: true, what: "Brush edges drag freely. Read the linked panels to judge whether the selection is typical." },
+  { key: "2", name: "Friction = distribution shift", fric: true, linked: true, what: "The edge you hold drags heavier as the selection's distributions diverge from the population's. Light means typical." },
+  { key: "3", name: "Friction only (panels hidden)", fric: true, linked: false, what: "The linked panels are hidden. Find typical and atypical selections by feel alone." },
+];
+const S = { x: TX0 + 40, y: 150, locked: false, cursor: true, cdmin: 0.5, cdmax: 7, p: PRESETS[0], lo: lo0 + span * .25, hi: lo0 + span * .75, grab: null, hover: "hi" };
+const cdOf = v => S.cdmin * Math.pow(S.cdmax / S.cdmin, clamp(v, 0, 1));   /* C/D(v) = CDmin * (CDmax/CDmin)^v, g = 1/CD */
+const gain = () => { if (!S.p.fric || !S.grab) return 1; const s = shift(S.lo, S.hi); return 1 / cdOf(norm(s.d)); };
+
+function profile(which) { const a = []; for (let i = 0; i <= 60; i++) { const v = lo0 + span * i / 60; const [l, h] = which === "hi" ? [S.lo, Math.max(v, S.lo + span / NB)] : [Math.min(v, S.hi - span / NB), S.hi]; a.push([v, norm(shift(l, h).d)]); } return a; }
+
+function render() {
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  ctx.font = "13px system-ui"; ctx.fillStyle = "#6b6a65"; ctx.textAlign = "left"; ctx.fillText("Brush variable: alcohol (% by volume), counts of wines", TX0, 30);
+  const bw = (TX1 - TX0) / NB;
+  TOP.forEach((c, i) => { const h = c / TMAX * (TY1 - TY0 - 20), x = TX0 + i * bw, v = lo0 + span * (i + .5) / NB, on = v >= S.lo && v <= S.hi; ctx.fillStyle = on ? "#000fa1" : "#c9c8c1"; ctx.fillRect(x + 1, TY1 - h, bw - 2, h); });
+  ctx.fillStyle = "#6b6a65"; ctx.textAlign = "center"; [12, 13, 14].forEach(v => ctx.fillText(String(v), toX(v), TY1 + 18));
+  for (const [key, v] of [["lo", S.lo], ["hi", S.hi]]) { const x = toX(v); ctx.strokeStyle = S.grab === key ? "#e8710a" : "#1a1a18"; ctx.lineWidth = S.grab === key ? 4 : 3; ctx.beginPath(); ctx.moveTo(x, TY0 - 8); ctx.lineTo(x, TY1); ctx.stroke(); ctx.fillStyle = ctx.strokeStyle; ctx.fillRect(x - 7, TY0 - 14, 14, 10); }
+  if (S.p.fric) {   // friction profile for the edge being held or last hovered
+    const key = S.grab || S.hover, pr = profile(key), py0 = 272, ph = 44;
+    ctx.fillStyle = "#6b6a65"; ctx.textAlign = "left"; ctx.fillText(`Friction if the ${key === "hi" ? "right" : "left"} edge moves here (0 = lightest, 1 = heaviest)`, TX0, py0 - 6);
+    ctx.strokeStyle = "#e6e5df"; ctx.beginPath(); ctx.moveTo(TX0, py0 + ph); ctx.lineTo(TX1, py0 + ph); ctx.stroke();
+    ctx.strokeStyle = "#e8710a"; ctx.lineWidth = 2; ctx.beginPath(); pr.forEach(([v, f], i) => { const x = toX(v), y = py0 + ph - f * ph; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke();
+  }
+  const s = shift(S.lo, S.hi);
+  if (S.p.linked) {
+    const names = ["Flavanoids", "Proline", "Colour intensity", "Malic acid"], pw = (W - 2 * 40 - 4 * 24) / 5;
+    ctx.textAlign = "left";
+    for (let k = 0; k < 5; k++) {
+      const x0 = 40 + k * (pw + 24), cls = k === 4;
+      const pop = cls ? POPC : POP[k], sub = cls ? clsHist(r => ALC[r] >= S.lo && ALC[r] <= S.hi) : hist(r => ALC[r] >= S.lo && ALC[r] <= S.hi, k);
+      const nb = pop.length, w = pw / nb, mx = Math.max(...pop, ...sub);
+      ctx.fillStyle = "#1a1a18"; ctx.font = "600 13px system-ui"; ctx.fillText(cls ? "Cultivar mix" : names[k], x0, PY0 - 14);
+      for (let i = 0; i < nb; i++) { const hp = pop[i] / mx * PH, hs = sub[i] / mx * PH; ctx.fillStyle = "#d9d8d2"; ctx.fillRect(x0 + i * w + 1, PY0 + PH - hp, w - 2, hp); ctx.strokeStyle = "#000fa1"; ctx.lineWidth = 2; ctx.strokeRect(x0 + i * w + 1.5, PY0 + PH - hs, w - 3, hs); }
+      ctx.font = "12px system-ui"; ctx.fillStyle = "#6b6a65"; ctx.fillText("JS divergence " + s.per[k].toFixed(2), x0, PY0 + PH + 20);
+    }
+    ctx.fillStyle = "#6b6a65"; ctx.fillText("Grey = all 178 wines. Navy outline = selected wines.", 40, PY0 + PH + 52);
+  }
+  if (S.locked && S.cursor) { ctx.fillStyle = "#e8710a"; ctx.beginPath(); ctx.arc(S.x, S.y, 6, 0, 7); ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.5; ctx.stroke(); }
+  const g = gain(), v = norm(s.d);
+  $("ro").innerHTML = S.locked && !S.cursor ? "<span>Hidden while the cursor is hidden</span><b></b>" :
+    `<span>Brush</span><b>${S.lo.toFixed(1)} to ${S.hi.toFixed(1)}</b><span>Wines selected</span><b>${s.n} of ${N}</b><span>Shift (0–1)</span><b>${v.toFixed(2)}</b><span>Reading</span><b>${v < .25 ? "typical" : v < .6 ? "shifting" : "atypical"}</b><span>Gain g (while held)</span><b>${g.toFixed(2)}</b><span>Held edge</span><b>${S.grab ? (S.grab === "hi" ? "right" : "left") : "none"}</b>`;
+}
+
+async function lock() {
+  try { const r = cv.requestPointerLock({ unadjustedMovement: true }); if (r && r.then) await r; $("lockNote").hidden = true; }
+  catch (e) { try { const r = cv.requestPointerLock(); if (r && r.then) await r; $("lockNote").hidden = false; } catch (e2) { $("status").textContent = "Pointer lock was blocked. Wait a second and click again."; } }
+}
+cv.addEventListener("click", () => { if (!S.locked) lock(); });
+cv.addEventListener("mousedown", e => {
+  if (!S.locked || e.button !== 0) return;
+  const dl = Math.abs(S.x - toX(S.lo)), dh = Math.abs(S.x - toX(S.hi));
+  if (S.y > TY0 - 20 && S.y < TY1 + 10 && Math.min(dl, dh) < 16) { S.grab = dl < dh ? "lo" : "hi"; S.hover = S.grab; render(); }
+});
+document.addEventListener("mouseup", () => { if (S.grab) { S.grab = null; render(); } });
+document.addEventListener("pointerlockchange", () => { S.locked = document.pointerLockElement === cv; if (!S.locked) S.grab = null; render(); });
+document.addEventListener("mousemove", e => {
+  if (!S.locked || Math.abs(e.movementX) > 200 || Math.abs(e.movementY) > 200) return;
+  const g = gain() * (W / cv.getBoundingClientRect().width); S.x = clamp(S.x + e.movementX * g, 0, W - 1); S.y = clamp(S.y + e.movementY * g, 0, H - 1);
+  if (S.grab) { const v = toV(clamp(S.x, TX0, TX1)), minw = span / NB; if (S.grab === "lo") S.lo = clamp(v, lo0, S.hi - minw); else S.hi = clamp(v, S.lo + minw, hi0); }
+  else if (S.y < TY1 + 10) S.hover = Math.abs(S.x - toX(S.lo)) < Math.abs(S.x - toX(S.hi)) ? "lo" : "hi";
+  render();
+});
+function choose(p) { S.p = p; $("vname").textContent = p.name; $("vwhat").textContent = p.what; [...$("presets").children].forEach((b, i) => b.setAttribute("aria-pressed", PRESETS[i] === p)); render(); }
+PRESETS.forEach(p => { const b = document.createElement("button"); b.className = "preset"; b.innerHTML = `<kbd>${p.key}</kbd>${p.name}`; b.onclick = () => choose(p); $("presets").appendChild(b); });
+$("cdmin").oninput = e => { S.cdmin = +e.target.value; $("cdminout").textContent = S.cdmin.toFixed(2); };
+$("cdmax").oninput = e => { S.cdmax = +e.target.value; $("cdmaxout").textContent = S.cdmax.toFixed(1); };
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || /INPUT/.test(e.target.tagName)) return;
+  const p = PRESETS.find(p => p.key === e.key); if (p) choose(p);
+  if (e.key === "c" || e.key === "C") { S.cursor = !S.cursor; render(); }
+});
+window.__cf = { S, shift, norm, REF, choose, PRESETS, render };
+choose(PRESETS[1]);
+})();
+</script>
+</body>
+</html>

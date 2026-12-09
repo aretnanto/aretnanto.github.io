@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where's the target? Crowd search</title>
+<style>
+:root { --bg:#fafaf8; --surface:#fff; --text:#1a1a18; --muted:#6b6a65; --border:#d9d8d2 }
+* { box-sizing:border-box }
+body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text) }
+main { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:16px; padding:16px 20px; max-width:1500px; margin:0 auto }
+@media (max-width:900px) { main { grid-template-columns:1fr } }
+canvas#cv { width:100%; height:auto; display:block; background:#fff; border:1px solid var(--border); border-radius:8px; cursor:pointer }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:12px 14px; margin-bottom:12px }
+.card h3 { margin:0 0 8px; font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted) }
+.preset { display:flex; width:100%; align-items:center; gap:10px; text-align:left; font:inherit; padding:8px 10px; margin-bottom:6px; border:1px solid var(--border); border-radius:6px; background:var(--surface); cursor:pointer }
+.preset kbd { font:600 12px ui-monospace, monospace; border:1px solid var(--border); border-radius:4px; padding:1px 6px; background:#f3f2ee }
+.preset[aria-pressed="true"] { background:#1a1a18; color:#fff; border-color:#1a1a18 }
+.preset[aria-pressed="true"] kbd { background:#3a3a36; border-color:#555; color:#fff }
+.b { font:inherit; font-size:13px; padding:6px 10px; border:1px solid var(--border); border-radius:6px; background:var(--surface); cursor:pointer }
+.b[aria-pressed="true"] { background:#1a1a18; color:#fff; border-color:#1a1a18 }
+.row { display:flex; flex-wrap:wrap; gap:6px }
+.ctrl { display:flex; flex-direction:column; gap:2px; margin-bottom:6px; font-size:13px }
+.ctrl label { display:flex; justify-content:space-between; color:var(--muted) }
+.ctrl output { color:var(--text); font-weight:600 }
+.status { font-size:13px; color:var(--muted); margin:0 0 6px }
+.note { font-size:12px; color:var(--muted); margin:6px 0 0 }
+.name { font-size:20px; font-weight:700; margin:0 }
+.ro { display:grid; grid-template-columns:1fr auto; gap:2px 10px; font-size:13px; font-variant-numeric:tabular-nums }
+.ro b { text-align:right }
+table { border-collapse:collapse; width:100%; font-size:12px; font-variant-numeric:tabular-nums }
+th, td { border-bottom:1px solid var(--border); padding:3px 4px; text-align:right } th:first-child, td:first-child { text-align:left }
+th { color:var(--muted); font-weight:600 }
+#dig { width:96px; height:96px; image-rendering:pixelated; border:1px solid var(--border); display:block }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <p class="status" id="status">Click the canvas to lock the pointer. Then find the figure shown under Target in the crowd, and click it. Esc releases the pointer.</p>
+    <canvas id="cv" width="900" height="700" aria-label="A crowd of small figures with one hidden target"></canvas>
+    <p class="note" id="lockNote">Pointer lock: not locked yet.</p>
+  </section>
+  <aside>
+    <div class="card"><h3>Target</h3><canvas id="tgt" width="60" height="108" style="width:90px;height:162px;border:1px solid var(--border);display:block"></canvas><p class="note">Red-and-white striped shirt, striped bobble hat, round glasses, blue trousers. Click it with the cursor on it. Round <span id="rnd">1</span>.</p></div>
+    <div class="card"><h3>Friction</h3>
+      <div class="row"><button class="b" id="b-fric" aria-pressed="true">Friction on (F)</button><button class="b" id="b-new">New scene (N)</button><button class="b" id="b-csv">Download CSV</button></div>
+      <div class="ctrl" style="margin-top:8px"><label for="cdmin">C/D at lowest resemblance <output id="cdminout">0.50</output></label><input type="range" id="cdmin" min="0.25" max="1" step="0.05" value="0.5"></div>
+      <div class="ctrl"><label for="cdmax">C/D at highest resemblance <output id="cdmaxout">7.0</output></label><input type="range" id="cdmax" min="2" max="12" step="0.5" value="7"></div>
+      <p class="note">With friction off the C/D ratio is 1 everywhere, so the same page serves as the baseline.</p>
+    </div>
+    <div class="card"><h3>Under the cursor</h3><div class="ro" id="ro"></div></div>
+    <div class="card"><h3>Rounds</h3><div id="rounds"><p class="note" style="margin:0">No rounds yet.</p></div></div>
+    <div class="card"><h3>About</h3>
+      <p class="note" style="margin-top:0">A Where's Waldo-style search. Each scene is a dense crowd of 320 small figures of varied sizes, drawn in the page, overlapping and partly hiding each other, on a randomly chosen backdrop (beach, street or town square with buildings), with balloons, umbrellas, bunting and awnings (many red and white) in front and behind, and one target among decoys. About a third of the decoys copy the target's red-and-white shirt, and some also copy its hat or glasses, so many look nearly right. The view does not show how closely each figure resembles the target. Friction does. <b>Resemblance</b> is the cosine similarity of a figure's small rendered image (15 × 27 pixels, ink values) to the target's, averaged over the figures within 56 px of the cursor and scaled between the 5th and 95th percentiles of that average over the scene, to 0–1. <b>C/D</b> = C/D<sub>min</sub> · (C/D<sub>max</sub> / C/D<sub>min</sub>)<sup>resemblance</sup>, so the cursor is heavy over lookalikes, which are the places to look closely, and light over unlike regions. The ratio is set once per mouse event at the cursor's position and is 1 outside the crowd or with friction off. Time runs from the first movement of a round to the click on the target; wrong clicks are counted. Clutter that is not a figure does not count towards resemblance. Nothing is sent anywhere.</p>
+    </div>
+  </aside>
+</main>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const NG = 320, FW = 30, FH = 54, MARG = 30;
+const RAD = 56, CS = 8, GW = Math.ceil(W / CS), GH = Math.ceil(H / CS);
+const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const cosine = (a, b) => { let d = 0, na = 0, nb = 0; for (let k = 0; k < a.length; k++) { d += a[k] * b[k]; na += a[k] * a[k]; nb += b[k] * b[k]; } return na && nb ? d / Math.sqrt(na * nb) : 0; };
+const RED = "#d62d20", WHT = "#ffffff", BLU = "#2a4fb0", PAL = [RED, WHT, BLU, "#2e9a4a", "#e8b923", "#222222", "#e8710a", "#7b3fa0", "#1b9aa6"];
+const TARGET = { c1: RED, c2: WHT, hat: 1, hc1: RED, hc2: WHT, glasses: true, pants: BLU };
+const same = (a, b) => a.c1 === b.c1 && a.c2 === b.c2 && a.hat === b.hat && a.hc1 === b.hc1 && a.hc2 === b.hc2 && a.glasses === b.glasses && a.pants === b.pants;
+/* hat: 0 none (hair), 1 striped bobble cap, 2 plain cap */
+function drawFigure(o, f, cx, cy, k) {
+  const r = (x, y, w, h, c) => { o.fillStyle = c; o.fillRect(cx + x * k, cy + y * k, w * k, h * k); };
+  r(-8, 10, 7, 17, f.pants); r(1, 10, 7, 17, f.pants);                       /* legs */
+  for (let i = 0; i < 6; i++) { const c = i % 2 ? f.c2 : f.c1; r(-9, -8 + i * 3.2, 18, 3.2, c); r(-13, -7 + i * 3.2, 4, 3.2, c); r(9, -7 + i * 3.2, 4, 3.2, c); }   /* striped shirt and sleeves */
+  o.fillStyle = "#f2c9a0"; o.beginPath(); o.arc(cx, cy - 15 * k, 7 * k, 0, 7); o.fill();   /* head */
+  if (f.hat === 0) { o.fillStyle = "#5a3a22"; o.beginPath(); o.arc(cx, cy - 18 * k, 7 * k, Math.PI, 0); o.fill(); }
+  else { for (let i = 0; i < 4; i++) { o.fillStyle = i % 2 ? f.hc2 : f.hc1; o.fillRect(cx - 7 * k, cy - 25 * k + i * 1.8 * k, 14 * k, 1.8 * k); }
+         if (f.hat === 1) { o.fillStyle = f.hc1; o.beginPath(); o.arc(cx, cy - 27 * k, 2.6 * k, 0, 7); o.fill(); } }
+  if (f.glasses) { o.strokeStyle = "#111"; o.lineWidth = Math.max(0.6, 1.1 * k); o.beginPath(); o.arc(cx - 3 * k, cy - 14 * k, 2.4 * k, 0, 7); o.moveTo(cx + 5.4 * k, cy - 14 * k); o.arc(cx + 3 * k, cy - 14 * k, 2.4 * k, 0, 7); o.stroke(); }
+}
+const sprite = f => { const c = document.createElement("canvas"); c.width = 15; c.height = 27; const o = c.getContext("2d"); o.fillStyle = "#fff"; o.fillRect(0, 0, 15, 27); drawFigure(o, f, 7.5, 15.5, 0.5);
+  const d = o.getImageData(0, 0, 15, 27).data, v = new Float32Array(15 * 27 * 3); for (let k = 0, j = 0; k < d.length; k += 4) { v[j++] = 255 - d[k]; v[j++] = 255 - d[k + 1]; v[j++] = 255 - d[k + 2]; } return v; };
+function randomFigure(rnd) {
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  let f;
+  do {
+    if (rnd() < 0.33) { f = { c1: RED, c2: WHT, hat: rnd() < .5 ? 1 : pick([0, 2]), hc1: RED, hc2: WHT, glasses: rnd() < .5, pants: rnd() < .5 ? BLU : pick(PAL.filter(c => c !== WHT)) }; if (f.hat === 2) { f.hc1 = f.hc2 = pick(PAL); } }
+    else { const c1 = pick(PAL), c2 = rnd() < .6 ? pick(PAL.filter(c => c !== c1)) : c1, h = pick([0, 1, 2]), hc = pick(PAL); f = { c1, c2, hat: h, hc1: hc, hc2: h === 1 ? pick(PAL.filter(c => c !== hc)) : hc, glasses: rnd() < .35, pants: pick(PAL.filter(c => c !== WHT)) }; }
+  } while (same(f, TARGET));
+  return f;
+}
+
+const S = { x: W / 2, y: H / 2, locked: false, fric: true, cdmin: 0.5, cdmax: 7, round: 1, scene: null, t0: null, wrong: 0, marks: [], rounds: [], lockMode: "not requested" };
+const cdOf = q => S.cdmin * Math.pow(S.cdmax / S.cdmin, clamp(q, 0, 1));   /* C/D = CDmin * (CDmax/CDmin)^q, q = scaled resemblance */
+let seedCounter = 1;
+
+/* background and foreground clutter: balloons, striped umbrellas, bunting, beach balls, striped awnings. Several are red and white on purpose. Clutter does not count as figures. */
+function clutter(o, rnd, n, front, avoid) {
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  for (let i = 0; i < n; i++) {
+    const x = rnd() * W, y = rnd() * H, k = 0.6 + rnd() * 0.9, kind = Math.floor(rnd() * 5); if (avoid && Math.hypot(x - avoid[0], y - avoid[1]) < 70) continue;
+    const c1 = rnd() < .4 ? RED : pick(PAL), c2 = rnd() < .5 ? WHT : pick(PAL);
+    if (kind === 0) { o.strokeStyle = "#888"; o.lineWidth = 1; o.beginPath(); o.moveTo(x, y + 12 * k); o.lineTo(x + (rnd() - .5) * 8, y + 40 * k); o.stroke(); o.fillStyle = c1; o.beginPath(); o.ellipse(x, y, 9 * k, 12 * k, 0, 0, 7); o.fill(); }
+    else if (kind === 1) { for (let j = 0; j < 6; j++) { o.fillStyle = j % 2 ? c2 : c1; o.beginPath(); o.moveTo(x, y); o.arc(x, y, 22 * k, Math.PI + j * Math.PI / 6, Math.PI + (j + 1) * Math.PI / 6); o.fill(); } o.strokeStyle = "#555"; o.lineWidth = 1.5; o.beginPath(); o.moveTo(x, y); o.lineTo(x, y + 26 * k); o.stroke(); }
+    else if (kind === 2) { const w = 60 + rnd() * 80; o.strokeStyle = "#666"; o.lineWidth = 1; o.beginPath(); o.moveTo(x, y); o.quadraticCurveTo(x + w / 2, y + 14, x + w, y); o.stroke(); for (let j = 0; j < 6; j++) { const u = (j + .5) / 6, fx = x + w * u, fy = y + 14 * 2 * u * (1 - u) * 1; o.fillStyle = j % 2 ? c2 : c1; o.beginPath(); o.moveTo(fx - 5, fy); o.lineTo(fx + 5, fy); o.lineTo(fx, fy + 11); o.fill(); } }
+    else if (kind === 3) { for (let j = 0; j < 6; j++) { o.fillStyle = j % 2 ? c2 : c1; o.beginPath(); o.moveTo(x, y); o.arc(x, y, 11 * k, j * Math.PI / 3, (j + 1) * Math.PI / 3); o.fill(); } }
+    else { const w = 26 * k; for (let j = 0; j < 4; j++) { o.fillStyle = j % 2 ? c2 : c1; o.fillRect(x + j * w / 4, y, w / 4, 8 * k); } }
+  }
+}
+/* illustrated backdrop, one of three themes chosen at random per scene: beach, street, or town square with buildings. Pale colours so the figures read. Not part of the resemblance. */
+const THEMES = ["beach", "street", "buildings"];
+function backdrop(o, rnd, theme) {
+  const blob = (c, n, rmin, rmax, y0, y1) => { o.fillStyle = c; for (let i = 0; i < n; i++) { o.beginPath(); o.ellipse(rnd() * W, y0 + rnd() * (y1 - y0), rmin + rnd() * (rmax - rmin), (rmin + rnd() * (rmax - rmin)) * .6, rnd() * 3, 0, 7); o.fill(); } };
+  const facades = (y0, y1, cols) => {   /* a row of building fronts with window grids, bottoms at y1 */
+    for (let x = -10; x < W;) { const w = 60 + rnd() * 70, h = (y1 - y0) * (0.55 + rnd() * 0.45), top = y1 - h, c = cols[Math.floor(rnd() * cols.length)];
+      o.fillStyle = c; o.fillRect(x, top, w, h); o.fillStyle = "rgba(0,0,0,.10)"; o.fillRect(x, top, w, 6);
+      const wc = Math.max(2, Math.floor(w / 20)), wr = Math.max(2, Math.floor(h / 26));
+      for (let r = 0; r < wr; r++) for (let q = 0; q < wc; q++) { o.fillStyle = rnd() < .2 ? "#f6e7a4" : "#a9cfe2"; o.fillRect(x + 6 + q * (w - 12) / wc, top + 12 + r * (h - 24) / wr, (w - 12) / wc - 5, (h - 24) / wr - 7); }
+      x += w + 2 + rnd() * 6; }
+  };
+  const sky = h => { const g = o.createLinearGradient(0, 0, 0, h); g.addColorStop(0, "#bfe3f5"); g.addColorStop(1, "#dff0f7"); o.fillStyle = g; o.fillRect(0, 0, W, h); };
+  if (theme === "beach") {
+    const g = o.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#bfe3f5"); g.addColorStop(.16, "#cfeaf4"); g.addColorStop(.17, "#7fc4d8"); g.addColorStop(.30, "#9ad0dc"); g.addColorStop(.31, "#f0dfae"); g.addColorStop(1, "#ecd7a0");
+    o.fillStyle = g; o.fillRect(0, 0, W, H);
+    blob("#ffffff", 7, 30, 70, 10, 90); blob("#b9d98a", 9, 50, 120, 230, H); blob("#d9c58a", 8, 40, 100, 230, H); blob("#8fd0e6", 3, 40, 80, 330, H - 40);
+    o.strokeStyle = "#cdb98a"; o.lineWidth = 26; o.lineCap = "round"; for (let i = 0; i < 3; i++) { o.beginPath(); o.moveTo(rnd() * W, 210); o.bezierCurveTo(rnd() * W, 350, rnd() * W, 500, rnd() * W, H); o.stroke(); }
+  } else if (theme === "street") {
+    sky(120); o.fillStyle = "#d9d4cb"; o.fillRect(0, 120, W, H - 120);
+    facades(30, 250, ["#e8b7a0", "#d7c7a3", "#a9c1d8", "#c9b2d4", "#e6d58f", "#b5d3b0"]);
+    o.fillStyle = "#c2bdb2"; o.fillRect(0, 250, W, 60);                         /* far pavement */
+    o.fillStyle = "#8d9096"; o.fillRect(0, 310, W, 250);                        /* road */
+    o.fillStyle = "#f5f1c8"; for (let x = 10; x < W; x += 70) o.fillRect(x, 432, 40, 6);   /* centre line */
+    o.fillStyle = "#c2bdb2"; o.fillRect(0, 560, W, H - 560);                    /* near pavement */
+    o.fillStyle = "rgba(255,255,255,.75)"; for (let k = 0; k < 2; k++) { const x0 = 120 + k * 480 + rnd() * 80; for (let y = 316; y < 556; y += 22) o.fillRect(x0, y, 120, 11); }   /* zebra crossings */
+    o.fillStyle = "#b1ada3"; for (let x = 0; x < W; x += 60) o.fillRect(x, 560, 2, H - 560);
+  } else {
+    sky(110); facades(20, 230, ["#d9a98f", "#cdbd96", "#9fb7cf", "#d6c06f", "#b8a0c9", "#e0b9b9"]);
+    facades(60, 230, ["#e2c9a5", "#c7d0b0", "#b4c6d6"]);
+    o.fillStyle = "#e3dccb"; o.fillRect(0, 230, W, H - 230);                    /* plaza */
+    o.strokeStyle = "#d1c9b4"; o.lineWidth = 2; for (let x = 0; x < W; x += 50) { o.beginPath(); o.moveTo(x, 230); o.lineTo(x, H); o.stroke(); } for (let y = 230; y < H; y += 40) { o.beginPath(); o.moveTo(0, y); o.lineTo(W, y); o.stroke(); }
+    blob("#b9d98a", 5, 30, 60, 300, H); o.fillStyle = "#8fd0e6"; o.strokeStyle = "#b5ac98"; o.lineWidth = 8; const fx = 250 + rnd() * 400, fy = 430 + rnd() * 120; o.beginPath(); o.ellipse(fx, fy, 70, 40, 0, 0, 7); o.fill(); o.stroke();   /* fountain */
+  }
+}
+const TSPR = sprite(TARGET);
+function newScene() {
+  const seed = (Date.now() ^ (seedCounter++ * 2654435761)) >>> 0, rnd = mulberry(seed);
+  const tslot = Math.floor(rnd() * NG), fig = [], pos = [];
+  /* crowd: random positions (min spacing 20 px, so figures overlap), sizes 0.7 to 1.15 */
+  for (let s = 0; s < NG; s++) {
+    let best = null, bd = -1;
+    for (let tr = 0; tr < 30; tr++) { const x = MARG + rnd() * (W - 2 * MARG), y = MARG + 18 + rnd() * (H - 2 * MARG - 30); let m = 1e9; for (const p of pos) m = Math.min(m, Math.hypot(p[0] - x, (p[1] - y) * 1.3)); if (m > bd) { bd = m; best = [x, y]; if (m > 26) break; } }
+    pos.push([best[0], best[1], s === tslot ? 0.9 + rnd() * 0.2 : 0.7 + rnd() * 0.45]); fig.push(s === tslot ? TARGET : randomFigure(rnd));
+  }
+  const sim = fig.map(f => cosine(sprite(f), TSPR)), cx = s => pos[s][0], cy = s => pos[s][1], ks = s => pos[s][2];
+  const F = new Float32Array(GW * GH), C = new Uint16Array(GW * GH), vals = [];
+  for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+    const px = gx * CS + CS / 2, py = gy * CS + CS / 2; let c = 0, sum = 0;
+    for (let s = 0; s < NG; s++) { const dx = cx(s) - px, dy = cy(s) - py; if (dx * dx + dy * dy < RAD * RAD) { c++; sum += sim[s]; } }
+    const k = gy * GW + gx; C[k] = c; if (c) { F[k] = sum / c; vals.push(F[k]); }
+  }
+  vals.sort((a, b) => a - b);
+  const lo = vals[Math.floor(.05 * (vals.length - 1))], hi = vals[Math.floor(.95 * (vals.length - 1))];
+  S.scene = { seed, tslot, fig, pos, F, C, lo, hi, cx, cy, ks }; S.t0 = null; S.wrong = 0; S.marks = [];
+  const off = document.createElement("canvas"); off.width = W; off.height = H; const o = off.getContext("2d");
+  const theme = THEMES[Math.floor(rnd() * 3)]; S.scene.theme = theme; backdrop(o, rnd, theme);
+  clutter(o, rnd, 70, 0); const order = [...Array(NG).keys()].sort((p, q) => cy(p) - cy(q));
+  for (const s of order) drawFigure(o, fig[s], cx(s), cy(s), ks(s));
+  clutter(o, rnd, 22, 1, [cx(tslot), cy(tslot)]);
+  S.scene.img = off;
+  const tc = $("tgt").getContext("2d"); tc.fillStyle = "#fff"; tc.fillRect(0, 0, 60, 108); drawFigure(tc, TARGET, 30, 62, 1.6);
+  $("rnd").textContent = S.round; render();
+}
+const at = (x, y) => clamp(Math.floor(y / CS), 0, GH - 1) * GW + clamp(Math.floor(x / CS), 0, GW - 1);
+/* scaled resemblance to the target in the neighbourhood of (x, y), 0..1, or null outside the field of glyphs */
+const resemblance = (x, y) => { const sc = S.scene, k = at(x, y); return sc.C[k] ? clamp((sc.F[k] - sc.lo) / (sc.hi - sc.lo), 0, 1) : null; };
+const cdAt = (x, y) => { if (!S.fric) return 1; const q = resemblance(x, y); return q === null ? 1 : cdOf(q); };
+/* the frontmost figure (lowest on the canvas) whose box contains the point */
+const glyphAt = (x, y) => { let best = -1; for (let s = 0; s < NG; s++) { const k = S.scene.ks(s), dx = x - S.scene.cx(s), dy = y - S.scene.cy(s); if (Math.abs(dx) < 14 * k && dy > -28 * k && dy < 27 * k && (best < 0 || S.scene.cy(s) > S.scene.cy(best))) best = s; } return best; };
+
+function render() {
+  ctx.drawImage(S.scene.img, 0, 0);
+  ctx.lineWidth = 2; ctx.strokeStyle = "#c4452f";
+  for (const s of S.marks) { const x = S.scene.cx(s), y = S.scene.cy(s), k = S.scene.ks(s); ctx.strokeRect(x - 15 * k, y - 28 * k, 30 * k, 56 * k); }
+  if (S.locked) { ctx.fillStyle = "#e8710a"; ctx.beginPath(); ctx.arc(S.x, S.y, 6, 0, 7); ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.5; ctx.stroke(); }
+  const q = resemblance(S.x, S.y), cd = cdAt(S.x, S.y);
+  $("ro").innerHTML = `<span>Resemblance (scaled)</span><b>${q === null ? "–" : q.toFixed(2)}</b><span>C/D ratio</span><b>${cd.toFixed(2)}</b><span>Friction</span><b>${S.fric ? "on" : "off"}</b><span>Wrong clicks this round</span><b>${S.wrong}</b>`;
+}
+function rounds() {
+  $("rounds").innerHTML = S.rounds.length ? `<table><tr><th>#</th><th>Friction</th><th>Time</th><th>Wrong</th></tr>${S.rounds.map((r, i) => `<tr><td>${i + 1}</td><td>${r.fric ? "on" : "off"}</td><td>${r.time.toFixed(1)}s</td><td>${r.wrong}</td></tr>`).join("")}</table>` : `<p class="note" style="margin:0">No rounds yet.</p>`;
+}
+function csv() {
+  const head = "round,friction,time_s,wrong_clicks,scene_seed,cd_min,cd_max,lock_mode";
+  return [head, ...S.rounds.map((r, i) => [i + 1, r.fric ? "on" : "off", r.time.toFixed(2), r.wrong, r.seed, r.cdmin, r.cdmax, '"' + r.lockMode + '"'].join(","))].join("\n");
+}
+function click() {
+  const s = glyphAt(S.x, S.y); if (s < 0) return;
+  if (S.t0 === null) S.t0 = performance.now();
+  if (s === S.scene.tslot) {
+    const t = (performance.now() - S.t0) / 1000;
+    S.rounds.push({ fric: S.fric, time: t, wrong: S.wrong, seed: S.scene.seed, cdmin: S.cdmin, cdmax: S.cdmax, lockMode: S.lockMode });
+    $("status").textContent = `Found in ${t.toFixed(1)} s with ${S.wrong} wrong click${S.wrong === 1 ? "" : "s"}. New scene.`; S.round++; rounds(); newScene();
+  } else if (!S.marks.includes(s)) { S.marks.push(s); S.wrong++; render(); }
+}
+
+async function lock() {
+  try { const r = cv.requestPointerLock({ unadjustedMovement: true }); if (r && r.then) await r; S.lockMode = "raw"; $("lockNote").textContent = "Pointer lock: raw movement (unadjusted)."; }
+  catch (e) { try { const r = cv.requestPointerLock(); if (r && r.then) await r; S.lockMode = "FALLBACK: accelerated"; $("lockNote").textContent = "Pointer lock: raw movement is not available in this browser, so standard (accelerated) pointer lock is used."; } catch (e2) { $("status").textContent = "Pointer lock was blocked. Wait a second and click again."; } }
+}
+cv.addEventListener("click", () => { if (!S.locked) lock(); });
+document.addEventListener("mousedown", e => { if (S.locked && e.button === 0) click(); });
+document.addEventListener("pointerlockchange", () => { S.locked = document.pointerLockElement === cv; render(); });
+document.addEventListener("mousemove", e => {
+  if (!S.locked || Math.abs(e.movementX) > 200 || Math.abs(e.movementY) > 200) return;
+  if (S.t0 === null) S.t0 = performance.now();
+  const cd = cdAt(S.x, S.y), scale = W / cv.getBoundingClientRect().width;
+  S.x = clamp(S.x + e.movementX * scale / cd, 0, W - 1); S.y = clamp(S.y + e.movementY * scale / cd, 0, H - 1);
+  render();
+});
+const setFric = on => { S.fric = on; const b = $("b-fric"); b.setAttribute("aria-pressed", on); b.textContent = on ? "Friction on (F)" : "Friction off (F)"; render(); };
+$("b-fric").onclick = () => setFric(!S.fric);
+$("b-new").onclick = () => { S.round++; newScene(); };
+$("cdmin").oninput = e => { S.cdmin = +e.target.value; $("cdminout").textContent = S.cdmin.toFixed(2); };
+$("cdmax").oninput = e => { S.cdmax = +e.target.value; $("cdmaxout").textContent = S.cdmax.toFixed(1); };
+$("b-csv").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv()], { type: "text/csv" })); a.download = "search-rounds.csv"; document.body.appendChild(a); a.click(); a.remove(); };
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || /INPUT/.test(e.target.tagName)) return;
+  if (e.key === "f" || e.key === "F") setFric(!S.fric);
+  if (e.key === "n" || e.key === "N") $("b-new").click();
+});
+window.__search = { S, resemblance, cdAt };
+newScene();
+})();
+</script>
+</body>
+</html>

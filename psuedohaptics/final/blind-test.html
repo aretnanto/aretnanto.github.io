@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blind Friction Test</title>
+<style>
+:root { --bg:#fff; --text:#000fa1; --muted:#5a63b5; --border:#dcdff0; --accent:#e8710a }
+* { box-sizing:border-box }
+body { margin:0; font:16px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text) }
+main { max-width:1040px; margin:0 auto; padding:20px }
+h1 { font-size:22px; margin:0 0 4px }
+p { margin:0 0 10px }
+.muted { color:var(--muted); font-size:14px }
+[hidden] { display:none !important }
+.row { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 }
+button { font:inherit; padding:8px 16px; border:1px solid var(--border); border-radius:8px; background:#fff; color:var(--text); cursor:pointer }
+button:disabled { opacity:.4; cursor:not-allowed }
+button[aria-pressed="true"] { background:var(--text); color:#fff; border-color:var(--text) }
+button.cond { min-width:48px; padding:8px 0; font-weight:700 }
+canvas { width:100%; height:auto; display:block; border:1px solid var(--border); border-radius:10px; cursor:pointer; background:#fff }
+.status { color:var(--muted); font-size:14px; margin:8px 0 0 }
+</style>
+</head>
+<body>
+<main>
+  <h1>Blind friction test</h1>
+  <p class="muted">The canvas is blank on purpose. Only how the cursor moves changes.</p>
+  <div class="row" id="stages"></div>
+  <div class="row" id="conds" hidden></div>
+  <div id="submit" hidden>
+    <div class="row" id="pick"></div>
+    <p class="muted" id="seq"></p>
+    <div class="row"><button id="clear">Clear</button><button id="go">Submit</button></div>
+    <p id="result" style="font-size:30px;font-weight:700;margin:6px 0 0"></p>
+    <p class="muted" id="resnote"></p>
+  </div>
+  <p id="task"></p>
+  <canvas id="cv" width="960" height="560" aria-label="Blank test canvas"></canvas>
+  <p class="status" id="status">Click the canvas to lock the pointer. Esc releases it.</p>
+</main>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/* Six cursor-gain settings, shuffled with a fixed seed so the letters are the same every load (add #seed=N to the address to reshuffle).
+   gain = 1 / (C/D). The ratios are never shown on the page. Press K after the ranking is done to show the answer. */
+const CDS = [0.5, 0.75, 1, 2, 3.5, 7];
+const seedMatch = /seed=(\d+)/.exec(location.hash), SEED = seedMatch ? +seedMatch[1] : 2024;
+const rng = seed => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+const SEQ = (() => { const r = rng(SEED), a = CDS.slice(); for (let k = a.length - 1; k > 0; k--) { const j = Math.floor(r() * (k + 1)); [a[k], a[j]] = [a[j], a[k]]; } return a; })();
+const LETTERS = SEQ.map((_, i) => String.fromCharCode(65 + i));
+
+const S = { x: W / 2, y: H / 2, locked: false, cursor: true, stage: "base", i: 0, key: false };
+const cdNow = () => S.stage === "base" ? 1 : S.stage === "cursor" ? Math.max(...CDS) : SEQ[S.i];
+
+const STAGES = [["base", "1 · Baseline"], ["rank", "2 · Ranking"], ["cursor", "3 · Cursor test"], ["submit", "4 · My ranking"]];
+const TASKS = {
+  submit: "Click the letters from lightest to heaviest, then press Submit.",
+  base: "Move the cursor around and remember how it feels. This is the reference.",
+  rank: "Try each condition. Write the order from lightest to heaviest on paper.",
+  cursor: "This is the heaviest setting. Press C to hide and show the cursor. What changes?"
+};
+function setStage(st) {
+  S.stage = st; S.cursor = true; S.x = W / 2; S.y = H / 2;
+  [...$("stages").children].forEach((b, k) => b.setAttribute("aria-pressed", STAGES[k][0] === st));
+  $("conds").hidden = st !== "rank"; $("submit").hidden = st !== "submit"; $("task").textContent = TASKS[st]; render();
+}
+/* Ranking entry. The score is only the percentage of the 15 pairs put in the right order; the answer is not shown. */
+let picked = [];
+function showPick() {
+  [...$("pick").children].forEach((b, k) => b.disabled = picked.includes(LETTERS[k]));
+  $("seq").textContent = picked.length ? "Your order: " + picked.join("  ") : "Nothing picked yet.";
+  $("go").disabled = picked.length !== LETTERS.length; $("result").textContent = ""; $("resnote").textContent = "";
+}
+LETTERS.forEach(l => { const b = document.createElement("button"); b.className = "cond"; b.textContent = l; b.onclick = () => { picked.push(l); showPick(); }; $("pick").appendChild(b); });
+$("clear").onclick = () => { picked = []; showPick(); };
+$("go").onclick = () => {
+  const cd = l => SEQ[LETTERS.indexOf(l)]; let ok = 0;
+  for (let i = 0; i < picked.length; i++) for (let j = i + 1; j < picked.length; j++) if (cd(picked[i]) < cd(picked[j])) ok++;
+  $("result").textContent = "Correct: " + Math.round(ok / 15 * 100) + "%";
+  $("resnote").textContent = "Share of the 15 pairs you put in the right order. 50% is guessing.";
+};
+showPick();
+function setCond(i) { S.i = i; S.x = W / 2; S.y = H / 2; [...$("conds").children].forEach((b, k) => b.setAttribute("aria-pressed", k === i)); render(); }
+STAGES.forEach(([k, t]) => { const b = document.createElement("button"); b.textContent = t; b.onclick = () => setStage(k); $("stages").appendChild(b); });
+LETTERS.forEach((l, i) => { const b = document.createElement("button"); b.className = "cond"; b.textContent = l; b.onclick = () => setCond(i); $("conds").appendChild(b); });
+
+function render() {
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  if (S.locked && S.cursor) { ctx.fillStyle = "#e8710a"; ctx.beginPath(); ctx.arc(S.x, S.y, 7, 0, 7); ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.5; ctx.stroke(); }
+  if (S.stage === "rank") { ctx.fillStyle = "#5a63b5"; ctx.font = "600 22px system-ui"; ctx.textAlign = "left"; ctx.fillText("Condition " + LETTERS[S.i], 20, 36); }
+  if (S.key) {
+    const order = SEQ.map((c, i) => [c, LETTERS[i]]).sort((a, b) => a[0] - b[0]);
+    ctx.fillStyle = "rgba(0,15,161,.94)"; ctx.fillRect(W / 2 - 330, H / 2 - 90, 660, 180);
+    ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.font = "500 18px system-ui"; ctx.fillText("Answer, lightest to heaviest", W / 2, H / 2 - 46);
+    ctx.font = "700 44px system-ui"; ctx.fillText(order.map(o => o[1]).join("  "), W / 2, H / 2 + 8);
+    ctx.font = "500 16px system-ui"; ctx.fillText("C/D " + order.map(o => o[0]).join(" · ") + "   (press K to hide)", W / 2, H / 2 + 52);
+  }
+}
+
+async function lock() {
+  try { const r = cv.requestPointerLock({ unadjustedMovement: true }); if (r && r.then) await r; }
+  catch (e) { try { const r = cv.requestPointerLock(); if (r && r.then) await r; } catch (e2) { $("status").textContent = "Pointer lock was blocked. Wait a second and click again."; } }
+}
+cv.addEventListener("click", () => { if (!S.locked) lock(); });
+document.addEventListener("pointerlockchange", () => { S.locked = document.pointerLockElement === cv; $("status").textContent = S.locked ? "Esc to release" : "Click the canvas to lock the pointer. Esc releases it."; render(); });
+document.addEventListener("mousemove", e => {
+  if (!S.locked || Math.abs(e.movementX) > 200 || Math.abs(e.movementY) > 200) return;
+  const g = (1 / cdNow()) * (W / cv.getBoundingClientRect().width);
+  S.x = clamp(S.x + e.movementX * g, 0, W - 1); S.y = clamp(S.y + e.movementY * g, 0, H - 1); render();
+});
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "c" || e.key === "C") { S.cursor = !S.cursor; render(); }
+  if (e.key === "k" || e.key === "K") { S.key = !S.key; render(); }
+  if (S.stage === "rank" && /^[1-6]$/.test(e.key)) setCond(+e.key - 1);
+});
+setStage("base"); setCond(0);
+})();
+</script>
+</body>
+</html>

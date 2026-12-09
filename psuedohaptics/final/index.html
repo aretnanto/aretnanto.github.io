@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feel Data on Screen: demonstrations</title>
+<style>
+:root { --text:#000fa1; --muted:#5a63b5; --border:#dcdff0 }
+* { box-sizing:border-box }
+body { margin:0; font:16px/1.5 system-ui, sans-serif; background:#fff; color:var(--text) }
+main { max-width:820px; margin:0 auto; padding:28px 20px 48px }
+h1 { font-size:26px; margin:0 0 6px } h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:28px 0 8px }
+p { margin:0 0 10px } .muted { color:var(--muted); font-size:14px }
+a.card { display:block; padding:12px 16px; margin-bottom:8px; border:1px solid var(--border); border-radius:10px; color:var(--text); text-decoration:none }
+a.card:hover { background:#f3f4fb } a.card b { display:block } a.card span { color:var(--muted); font-size:14px }
+</style>
+</head>
+<body>
+<main>
+  <h1>Feel Data on Screen</h1>
+  <p>Pseudo-haptic friction: the cursor is scaled by a data value, so it feels light or heavy as it moves. Open a page, click its canvas to lock the pointer, and press Esc to release it. A mouse is recommended.</p>
+  <p class="muted">The cursor moves by the hand's movement divided by the C/D ratio, CD = CD_min (CD_max / CD_min)^q, where q is the scenario's quantity scaled to 0–1; CD_min = 0.5 and CD_max = 7 by default.</p>
+
+  <h2>Verification</h2>
+  <a class="card" href="blind-test.html"><b>Blind friction test</b><span>Six hidden settings on a blank canvas. Rank them lightest to heaviest. Press K to show the answer.</span></a>
+
+  <h2>Redundant: friction carries what the view shows</h2>
+  <a class="card" href="scenario-terrain.html"><b>Terrain: reinforce, substitute, complement</b><span>Friction repeats the contour colour, replaces it when the map is hidden, or shows peak significance. Depends on position.</span></a>
+  <a class="card" href="scenario-crossfilter.html"><b>Slider: cross-filter brush (state)</b><span>Drag a brush edge; friction rises as the selection's distribution shifts from the whole set's.</span></a>
+
+  <h2>Complementary: friction carries what the view does not show</h2>
+  <a class="card" href="scenario-imputed.html"><b>World Bank grid: complement</b><span>Colour shows the rank; friction shows how much of the value was filled in.</span></a>
+  <a class="card" href="scenario-gene.html"><b>Gene expression grid: complement</b><span>Colour shows expression; friction rises as raw reads fall.</span></a>
+  <a class="card" href="scenario-lasso.html"><b>Lasso: Where's the 7?</b><span>Friction follows how 7-like the points under the cursor are, or how unreliable the map is there.</span></a>
+  <a class="card" href="scenario-search.html"><b>Search: find the target in a crowd</b><span>A Where's Waldo-style crowd; friction rises over figures that resemble the target, which the view does not show.</span></a>
+  <a class="card" href="scenario-malatang.html"><b>Mala tang: weight of the held item</b><span>Drag food into a bowl with tongs; heavier items have a higher C/D ratio, so weight is felt, not read.</span></a>
+
+  <p class="muted" style="margin-top:24px">These describe cursor motion only, not perception. Nothing is sent anywhere.</p>
+</main>
+</body>
+</html>
